@@ -18,6 +18,9 @@
  *              - Task_Delete clears delay too (a reused entry kept the old value)
  *              - Task_Delete and Task_ModifyPeriod check taskno (TASK_ERROR
  *                from a failed Task_Add wrote outside task table)
+ *              - A task can delete itself and add tasks: the dispatcher does
+ *                not reload/delete a changed entry, and an entry added after
+ *                the running task does not run one tick early
  *              - Activation interval is period ticks (it was period+1)
  *              - __enable_irq/__disable_irq use AVR instructions (sei/cli)
  *
@@ -75,6 +78,17 @@ typedef struct {
 static TaskInfo taskinfo[TASK_MAXCNT];
 
 /**
+ * @brief Dispatch state
+ *
+ * @note Used when a task calls Task_Add or Task_Delete (kernel is
+ *       cooperative, so only tasks and main loop change the table)
+ */
+///@{
+static uint32_t dispatchindex   = TASK_ERROR;   ///< running task (TASK_ERROR = none)
+static uint8_t  dispatchchanged = 0;            ///< running task entry was changed
+///@}
+
+/**
  * @brief Task Init
  * @note  Initialization of TTE Kernel
  */
@@ -93,17 +107,23 @@ uint32_t i;
  * @note Add task to Kernel
  * @note delay can be used to serialize task activation and avoid clustering
  *       in a certain time
- * @note Ticks are numbered from 1 (first timer interrupt). When added before
- *       the timer starts, task runs at ticks delay+1, delay+1+period,
- *       delay+1+2*period, ... (with 1 ms tick, delay 0 runs at 1 ms)
+ * @note Task runs delay+1, delay+1+period, delay+1+2*period, ... ticks after
+ *       being added. Ticks are numbered from 1 (first timer interrupt), so
+ *       when added before the timer starts, delay 0 runs at tick 1 (1 ms)
+ * @note Can be called by a task. If the new entry is after the running task,
+ *       the dispatcher reaches it in this same tick, so delay is increased by
+ *       one to keep the same timing of an entry before the running task
  * @note Returns task number or TASK_ERROR when table is full
  */
 uint32_t
 Task_Add( void (*task)(void), uint32_t period, uint32_t delay ) {
-int taskno = 0;
+uint32_t taskno = 0;
 
     while( (taskno<TASK_MAXCNT) && taskinfo[taskno].task ) taskno++;
     if( taskno == TASK_MAXCNT ) return TASK_ERROR;
+
+    if( (dispatchindex != TASK_ERROR) && (taskno > dispatchindex) )
+        delay++;                        // it will be decremented in this tick
 
     // No interrupt routine reads taskinfo, so order of stores does not matter
     taskinfo[taskno].period = period;
@@ -126,6 +146,9 @@ Task_Delete(uint32_t taskno) {
 
     if( taskno >= TASK_MAXCNT ) return TASK_ERROR;
 
+    if( taskno == dispatchindex )
+        dispatchchanged = 1;            // running task deleted itself
+
     taskinfo[taskno].task   = 0;
     taskinfo[taskno].period = 0;
     taskinfo[taskno].delay  = 0;
@@ -141,10 +164,12 @@ Task_Delete(uint32_t taskno) {
  *       decrement must be done with interrupts disabled (critical section)
  * @note If tasks take longer than one tick, the pending ticks are processed
  *       in sequence (no tick is lost)
+ * @note If a task deletes its own entry (and maybe a new task is added in
+ *       it), the entry is not reloaded or deleted after the task returns
  */
 uint32_t
 Task_Dispatch(void) {
-int i;
+uint32_t i;
 TaskInfo *p;
 uint32_t dispatch = 0;
 
@@ -161,8 +186,13 @@ uint32_t dispatch = 0;
             p = &taskinfo[i];
             if( p->task ) {
                 if( p->delay == 0 ) {
+                    dispatchindex   = i;
+                    dispatchchanged = 0;
                     p->task();      // call task function
-                    if( p->period == 0 ) { // one time tasks are dangerous
+                    dispatchindex   = TASK_ERROR;
+                    if( dispatchchanged ) {
+                        // entry deleted (or reused) by the task. Do not touch it
+                    } else if( p->period == 0 ) { // one time tasks are dangerous
                         Task_Delete(i);
                     } else {
                         p->delay = p->period-1; // this tick is already counted

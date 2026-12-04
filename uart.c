@@ -30,11 +30,6 @@
 #define F_CPU 16000000UL
 #endif
 
-/// Transmission buffer size (Must be a power of 2)
-#ifndef UART_TXBUFSIZE
-#define UART_TXBUFSIZE 64
-#endif
-
 /// Index mask for circular buffer
 #define UART_TXMASK (UART_TXBUFSIZE-1)
 

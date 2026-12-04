@@ -108,18 +108,26 @@ gera um risco de concorrência com o `run--` no dispatcher, e ela nem compila
 com o `tt_tasks.h` fornecido.
 
 Semântica de `Task_Add(task, period, delay)`:
+- A tarefa roda `delay+1`, `delay+1+period`, `delay+1+2*period`, ...
+  ticks depois de ser adicionada.
 - Os ticks são numerados a partir de 1, que é a primeira interrupção do
-  timer.
-- Uma tarefa adicionada antes de o timer começar roda nos ticks `delay+1`,
-  `delay+1+period`, `delay+1+2*period`, ... Com tick de 1 ms, `delay = 0`
-  roda em 1 ms.
+  timer. Por isso, uma tarefa adicionada antes de o timer começar, com
+  `delay = 0`, roda no tick 1 (1 ms).
 - `period = 0` significa execução única.
 
-Limitação conhecida, que já existia no `tt_tasks-v2.c` original: uma tarefa
-adicionada **durante** o dispatch (por outra tarefa) pode começar um tick
-antes se ficar numa posição da tabela depois da tarefa que está rodando.
-Isso não afeta este projeto, porque as 5 tarefas são adicionadas antes de o
-timer começar.
+**Tarefas que mexem na tabela durante o dispatch.** Uma tarefa pode se
+apagar ou adicionar outras. O kernel guarda qual posição está rodando
+(`dispatchindex`) e se ela foi alterada (`dispatchchanged`):
+- **A tarefa se apaga:** se ela chama `Task_Delete` na própria posição,
+  talvez com um `Task_Add` que reutilize essa posição, o dispatcher não
+  recarrega nem apaga a posição quando a tarefa termina. No
+  `tt_tasks-v2.c` original, a tarefa nova seria apagada ou teria o `delay`
+  sobrescrito.
+- **A tarefa adiciona outra numa posição posterior:** o dispatcher passa por
+  ela ainda no mesmo tick. Para compensar, `Task_Add` soma 1 ao `delay`.
+  Assim a tarefa nova roda `delay+1` ticks depois, em qualquer posição. No
+  original, ela rodava um tick antes quando ficava depois da tarefa que a
+  criou.
 
 > Atenção: a ordem dos argumentos é **(função, período, delay)**, diferente
 > do `SCH_Add_Task(função, DELAY, PERIOD)` do Pont mostrado nos slides.
@@ -144,6 +152,8 @@ timer começar.
 - `Task_Delete` e `Task_ModifyPeriod` agora checam o índice e devolvem
   `TASK_ERROR` se ele for inválido. Antes, passar o `TASK_ERROR` de um
   `Task_Add` que falhou escrevia fora da tabela e corrompia a RAM.
+- Uma tarefa pode se apagar e adicionar outras durante o dispatch sem
+  corromper a agenda (ver 4.3).
 - `Task_ModifyPeriod` foi declarada no header.
 - O nome da guarda do header (`TT_TASKS_H`) e o `@file` agora batem com o
   nome do arquivo.
@@ -180,13 +190,21 @@ necessidade de `volatile`.
 até a conclusão").
 - **ADC:** a conversão leva 13 ciclos do ADC a 125 kHz, cerca de 104 µs.
   Esperar por ela (polling) é aceitável.
-- **Serial:** uma linha de cerca de 11 caracteres a 9600 bps leva
-  aproximadamente 11,5 ms, ou seja, 11 ticks. Por isso a tarefa **não
-  espera** a transmissão: ela só grava os caracteres num buffer circular de
-  64 bytes, e a interrupção `USART_UDRE` envia um byte por vez. `txhead` só
-  é escrito pelas tarefas e `txtail` só pela ISR, ambos com 1 byte, então
-  são atômicos. Se o buffer encher, os caracteres são descartados, nunca
-  bloqueiam.
+- **Serial:** uma linha tem até 12 caracteres (`ADC = 1023\r\n`). Com 10
+  bits por caractere a 9600 bps, ela leva 12,5 ms, ou seja, 12,5 ticks.
+  Por isso a tarefa **não espera** a transmissão: ela só grava os
+  caracteres num buffer circular de 64 bytes, e a interrupção `USART_UDRE`
+  envia um byte por vez. `txhead` só é escrito pelas tarefas e `txtail` só
+  pela ISR, ambos com 1 byte, então são atômicos. Se o buffer encher, os
+  caracteres são descartados, nunca bloqueiam.
+- **Tamanho do buffer (`UART_TXBUFSIZE`, em `uart.h`):** é verificado na
+  compilação com `#error`.
+  - Precisa ser potência de 2, por causa da máscara dos índices.
+  - Precisa estar entre 2 e 256, porque os índices têm 1 byte.
+  - Precisa caber uma mensagem inteira (`main.c`), senão nenhuma linha
+    seria enviada.
+
+  Com isso, os valores válidos são 16, 32, 64, 128 e 256.
 - **Mensagem inteira ou nada:** `SerialSender` só envia se
   `UART_GetFree()` mostrar espaço para a linha completa (12 caracteres).
   Caso contrário, pula a mensagem. Assim nunca sai uma linha cortada
@@ -290,18 +308,30 @@ make test           # sim + wokwi + wokwi-arduino
 
 Todos retornam 0 se as verificações passarem.
 
+O caminho da libsimavr é configurável. O padrão é o dos pacotes
+Debian/Ubuntu, `lib/<multiarch>`, detectado com `gcc -print-multiarch`.
+Para um simavr compilado do fonte:
+
+```bash
+make sim SIMAVR_LIB=/usr/local/lib SIMAVR_INC=/usr/local/include/simavr LIBELF=-lelf
+```
+
 ### 6.3 Como os testes funcionam
 - **simavr (`test/sim_harness.c`):** roda o firmware num ATmega328P
   simulado a 16 MHz. Mede as trocas dos pinos, as conversões do ADC e as
-  linhas da serial, simula o potenciômetro (1000 mV e, a partir de 2,6 s,
-  3300 mV) e confere os intervalos.
+  linhas da serial e simula o potenciômetro (1000 mV e, a partir de 2,6 s,
+  3300 mV). Confere os intervalos e também o **valor** de cada linha
+  `ADC = …`: 204 antes da mudança e 675 depois, com tolerância de ±2.
+  Logo após a mudança, por um período do ADC mais um da serial, aceita
+  qualquer um dos dois. Se nenhuma linha chegar, o teste falha.
 - **Wokwi (`wokwi-cli`):** usa o circuito `test/diagram_test.json`, que é o
   de entrega mais um analisador lógico nos pinos dos LEDs, nos segmentos
   a, e, g e no TX. A combinação a/e/g muda em todas as transições 0→…→9→0.
   O cenário `test/wokwi_scenario.yaml` gira o potenciômetro para 0, 1 e 0,5
   e espera `ADC = 0`, `ADC = 1023` e `ADC = 51x` na serial. Depois,
   `test/vcd_check.py` lê o `$timescale` do VCD e mede os períodos dos LEDs,
-  do display e do início de cada mensagem serial.
+  do display e do início de cada mensagem serial. Se faltar algum canal no
+  VCD, ele mostra FAIL com o nome do canal.
 - Cada alvo do Wokwi grava arquivos próprios (`build/wokwi_gcc.*` e
   `build/wokwi_arduino.*`), então `make -j test` é seguro.
 - **arduino-cli:** confirma que o `main()` de `main.c` substitui o do core
@@ -318,8 +348,8 @@ Data: 04/12/2026
 
 | Build | Warnings nos nossos arquivos | Flash | RAM |
 |-------|------------------------------|-------|-----|
-| avr-gcc 7.3.0 `-Os -Wall -Wextra -pedantic` | 0 | 2332 B (7,1 %) | 277 B (13,5 %) |
-| arduino-cli 1.1.1, `arduino:avr:uno` 1.8.8, `--warnings all` | 0 | 1694 B (5 %) | 239 B (11 %) |
+| avr-gcc 7.3.0 `-Os -Wall -Wextra -pedantic` | 0 | 2548 B (7,8 %) | 282 B (13,8 %) |
+| arduino-cli 1.1.1, `arduino:avr:uno` 1.8.8, `--warnings all` | 0 | 1896 B (5 %) | 244 B (11 %) |
 
 O build do arduino-cli é menor porque usa `-flto` e `-ffunction-sections`.
 
@@ -332,9 +362,14 @@ O build do arduino-cli é menor porque usa `-flto` e `-ffunction-sections`.
 | LED2 (700 ms)      | 16  | 0 |
 | ADC (100 ms)       | 111 | 0 |
 | Serial (500 ms)    | 22  | 0 |
+| Valor das leituras na serial (204, depois 675, ±2) | 23 | 0 |
 
-As leituras do ADC batem com o valor teórico: 1000 mV dá 204 e 3300 mV dá
-675 (V × 1024 / 5000).
+Os valores esperados vêm da fórmula V × 1024 / 5000: 1000 mV dá 204 e
+3300 mV dá 675.
+
+Para confirmar que a checagem de valores detecta erros, compilamos uma
+cópia do firmware que lê o canal errado (A1, em 0 V). O teste acusou
+`unexpected reading "ADC = 0"` e saiu com código 2.
 
 Tolerâncias: ±0,05 ms para LEDs e ADC; ±0,5 ms para display (amostrado a
 cada 0,25 ms) e serial.
@@ -350,10 +385,10 @@ erro" é o pior desvio do período nas duas execuções.
 
 | Sinal | Período | Intervalos | Pior erro | Fora da tolerância (±0,05 ms) |
 |-------|--------:|-----------:|----------:|------------------------------:|
-| LED1 | 300 ms | 33 | 2,7 µs | 0 |
-| LED2 | 700 ms | 14 | 2,7 µs | 0 |
-| Display | 1000 ms | 10 | 1,7 µs | 0 |
-| Início da mensagem serial | 500 ms | 18–19 | 2,3 µs | 0 |
+| LED1 | 300 ms | 33 | 2,6 µs | 0 |
+| LED2 | 700 ms | 14 | 3,4 µs | 0 |
+| Display | 1000 ms | 10 | 2,5 µs | 0 |
+| Início da mensagem serial | 500 ms | 18–19 | 3,3 µs | 0 |
 
 O cenário do potenciômetro passou: posição 0 dá `ADC = 0`, posição 1 dá
 `ADC = 1023`, e posição 0,5 dá `ADC = 512`.
@@ -366,8 +401,33 @@ O cenário do potenciômetro passou: posição 0 dá `ADC = 0`, posição 1 dá
 - **Tabela cheia no firmware (simavr, compilado com `-DTASK_MAXCNT=4`):**
   os dois LEDs acendem, o display mostra `-`, e a serial envia
   `TTS V2 error: task table full`.
+- **Tarefas que mexem na tabela durante o dispatch (teste no host com
+  AddressSanitizer):**
+  - Uma tarefa se apaga e adiciona uma tarefa única com `delay = 50`. A
+    nova tarefa reutiliza a posição e roda 51 ticks depois, sem ser apagada.
+  - Uma tarefa adiciona outra com `delay = 5` numa posição posterior ou
+    anterior. A nova tarefa roda 6 ticks depois nos dois casos.
+  - Contra o kernel anterior, o mesmo teste falha: a tarefa nova é apagada,
+    e a adicionada numa posição posterior roda com 5 ticks em vez de 6.
+- **`UART_TXBUFSIZE` inválido:** 512 e 48 dão erro de compilação (não são
+  potência de 2 entre 2 e 256), e 8 também (não cabe uma mensagem). 16 e
+  256 compilam.
+- **Ferramentas de teste:** `sim_harness` sem argumentos mostra como usar
+  e sai com 1. `vcd_check.py` com canais faltando mostra FAIL e sai com 1.
 
-### 7.5 Ainda não verificado
+### 7.5 Revisões de código e de segurança
+- **Revisão de código (2 rodadas):** todos os achados foram corrigidos (ver
+  o histórico de mudanças).
+- **Revisão de segurança (`/security-review` na branch `tts-v2`):** nenhuma
+  vulnerabilidade encontrada.
+  - O firmware não recebe dados externos: a UART só transmite, e a única
+    entrada é a leitura do ADC.
+  - Todo acesso a vetores é limitado.
+  - As ferramentas de teste só leem arquivos gerados localmente.
+  - Nenhum segredo está no repositório; o token do Wokwi vem da variável de
+    ambiente.
+
+### 7.6 Ainda não verificado
 - **Hardware real** (Arduino UNO físico).
 - **Execução no editor web wokwi.com** colando os arquivos. O build do
   arduino-cli testado acima é o mesmo processo que o site usa.
@@ -383,3 +443,4 @@ O cenário do potenciômetro passou: posição 0 dá `ADC = 0`, posição 1 dá
 | 04/12/2026 | Primeira execução no Wokwi: a serial parava depois da primeira linha (seção 4.9). `uart.c` corrigido: a ISR sempre escreve `UDR0`, e a habilitação da `UDRIE0` ficou numa seção crítica. Novos testes: build com arduino-cli, `wokwi-cli` com cenário do potenciômetro e medição de tempos por VCD (`make test`). |
 | 04/12/2026 | Correções da revisão de código: checagem de índice em `Task_Delete` e `Task_ModifyPeriod`; resistores de 220 Ω nos segmentos; documentação do agendamento (`delay+1`); `Error_Halt` na inicialização; validação de `ticks` no `SysTick_Config`; comentário sobre a ordem das escritas em `Task_Add`; `UART_GetFree` e envio da mensagem inteira ou nada; saídas separadas por alvo no Makefile (`make -j`); `vcd_check.py` lê o `$timescale`. |
 | 04/12/2026 | Repositório git criado (público no GitHub). O projeto saiu de `TTS_V2/` e foi para a raiz; os arquivos originais da disciplina foram removidos; `.gitignore` adicionado. |
+| 04/12/2026 | Revisão de segurança: nenhuma vulnerabilidade. Segunda revisão de código: kernel com `dispatchindex`/`dispatchchanged` (uma tarefa que se apaga não tem a posição reutilizada recarregada ou apagada; uma tarefa adicionada durante o dispatch roda `delay+1` ticks depois em qualquer posição); `UART_TXBUFSIZE` movido para `uart.h` e verificado com `#error`; tamanho da mensagem corrigido (12 caracteres, 12,5 ms); `sim_harness` confere os valores do ADC e checa `argc`; `vcd_check.py` mostra FAIL quando falta um canal; Makefile com `SIMAVR_LIB`/`SIMAVR_INC`/`LIBELF` configuráveis. |

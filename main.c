@@ -44,6 +44,11 @@
 /// Maximum length of serial message: "ADC = 1023\r\n"
 #define SERIAL_MSGMAX 12
 
+/// UART buffer must hold a whole message, otherwise no message is ever sent
+#if (UART_TXBUFSIZE-1) < SERIAL_MSGMAX
+#error "UART_TXBUFSIZE too small for SERIAL_MSGMAX"
+#endif
+
 /**
  * @brief Task periods and delays (in ticks)
  */
@@ -128,7 +133,7 @@ void ADCReader(void) {
  *
  * @note   Called every 500 ms
  * @note   Only fills UART buffer. Characters are sent by interrupt
- *         (11 characters at 9600 bps take about 11.5 ms = 11.5 ticks)
+ *         (up to 12 characters, 10 bits each at 9600 bps = 12.5 ms = 12.5 ticks)
  * @note   Message is sent only if it fits completely in buffer. Otherwise
  *         it is skipped (a cut message would be mixed with the next one)
  */

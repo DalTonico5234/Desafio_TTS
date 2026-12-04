@@ -17,6 +17,17 @@
 
 #include <stdint.h>
 
+/// Transmission buffer size. Capacity is UART_TXBUFSIZE-1 characters
+#ifndef UART_TXBUFSIZE
+#define UART_TXBUFSIZE 64
+#endif
+
+/// Indices have 1 byte (atomic in AVR) and wrap with a mask
+#if (UART_TXBUFSIZE < 2) || (UART_TXBUFSIZE > 256) \
+    || ((UART_TXBUFSIZE & (UART_TXBUFSIZE-1)) != 0)
+#error "UART_TXBUFSIZE must be a power of 2 between 2 and 256"
+#endif
+
 /**
  * @brief UART API
  *

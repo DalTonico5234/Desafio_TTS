@@ -34,6 +34,32 @@ static double adc_last = -1; static int adc_n, adc_bad;
 static double uart_last = -1; static int uart_n, uart_bad, uart_first = 1;
 static char line[128]; static int linelen;
 static int adc_mv = 1000;
+static int value_n, value_bad;
+
+/* Potentiometer change and expected readings (V*1024/5000, +-2 counts).
+ * After the change, the new value appears in the serial up to one ADC
+ * period + one serial period later */
+#define CHANGE_MS   2600.0
+#define VALUE_LOW   204
+#define VALUE_HIGH  675
+#define VALUE_TOL   2
+
+static int near(int v, int ref) { return v >= ref - VALUE_TOL && v <= ref + VALUE_TOL; }
+
+static void check_value(const char *s, double now) {
+    int v, ok;
+    if (sscanf(s, "ADC = %d", &v) != 1) {
+        ok = 0;
+    } else if (now < CHANGE_MS) {
+        ok = near(v, VALUE_LOW);
+    } else if (now > CHANGE_MS + 100 + 500) {
+        ok = near(v, VALUE_HIGH);
+    } else {
+        ok = near(v, VALUE_LOW) || near(v, VALUE_HIGH);
+    }
+    value_n++;
+    if (!ok) { value_bad++; printf("  !! unexpected reading \"%s\"\n", s); }
+}
 
 static void check(double *last, double now, double per, int *n, int *bad, double tol) {
     if (*last >= 0 && (now - *last < per - tol || now - *last > per + tol)) {
@@ -70,6 +96,7 @@ static void uart_cb(avr_irq_t *irq, uint32_t v, void *p) {
         /* First ADC line is not checked: it waits in the UART buffer behind
          * the start message, so it ends later (task ran on time) */
         if (strncmp(line, "ADC", 3) == 0) {
+            check_value(line, ms());
             if (uart_first) uart_first = 0;
             else check(&uart_last, ms(), 500, &uart_n, &uart_bad, 0.5);
         }
@@ -85,6 +112,7 @@ static int decode(uint8_t code) {
 
 int main(int argc, char **argv) {
     elf_firmware_t f; memset(&f, 0, sizeof f);
+    if (argc < 2) { fprintf(stderr, "usage: %s firmware.elf [seconds]\n", argv[0]); return 1; }
     double secs = argc > 2 ? atof(argv[2]) : 5;
     if (elf_read_firmware(argv[1], &f)) { fprintf(stderr, "cannot read elf\n"); return 1; }
     strcpy(f.mmcu, "atmega328p"); f.frequency = FREQ;
@@ -109,7 +137,7 @@ int main(int argc, char **argv) {
     while (avr->cycle < secs * FREQ) {
         int st = avr_run(avr);
         if (st == cpu_Done || st == cpu_Crashed) { printf("CPU state %d\n", st); return 1; }
-        if (!changed && ms() > 2600) {          /* turn the potentiometer */
+        if (!changed && ms() > CHANGE_MS) {     /* turn the potentiometer */
             changed = 1; adc_mv = 3300;
             printf("%10.3f ms  -- potentiometer: 1000 mV -> 3300 mV --\n", ms());
             avr_raise_irq(avr_io_getirq(avr, AVR_IOCTL_ADC_GETIRQ, ADC_IRQ_ADC0), adc_mv);
@@ -134,5 +162,8 @@ int main(int argc, char **argv) {
     printf("  LED2 toggles    %3d  bad %d  (700 ms)\n", led_n[1], led_bad[1]);
     printf("  ADC conversions %3d  bad %d  (100 ms)\n", adc_n, adc_bad);
     printf("  UART ADC lines  %3d  bad %d  (500 ms)\n", uart_n, uart_bad);
-    return (digit_bad + led_bad[0] + led_bad[1] + adc_bad + uart_bad) ? 2 : 0;
+    printf("  ADC readings    %3d  bad %d  (%d then %d, +-%d)\n",
+           value_n, value_bad, VALUE_LOW, VALUE_HIGH, VALUE_TOL);
+    if (value_n == 0) { printf("  !! no ADC line received\n"); return 2; }
+    return (digit_bad + led_bad[0] + led_bad[1] + adc_bad + uart_bad + value_bad) ? 2 : 0;
 }

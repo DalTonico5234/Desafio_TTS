@@ -25,6 +25,14 @@ MCU      = atmega328p
 F_CPU    = 16000000UL
 SIMTIME  ?= 11.1
 
+# simavr library location. Debian/Ubuntu packages use lib/<multiarch>
+# (e.g. lib/x86_64-linux-gnu). For simavr built from source use
+# make SIMAVR_LIB=/usr/local/lib LIBELF=-lelf
+MULTIARCH  ?= $(shell gcc -print-multiarch 2>/dev/null)
+SIMAVR_LIB ?= $(AVR_ROOT)/lib/$(MULTIARCH)
+SIMAVR_INC ?= $(AVR_ROOT)/include/simavr
+LIBELF     ?= -l:libelf.so.1
+
 WOKWI    ?= $(HOME)/.wokwi/bin/wokwi-cli
 ARDUINO  ?= $(HOME)/.local/opt/arduino-cli/arduino-cli
 FQBN     = arduino:avr:uno
@@ -52,8 +60,8 @@ size: $(BUILD)/tts.elf
 
 $(BUILD)/sim_harness: test/sim_harness.c
 	mkdir -p $(BUILD)
-	gcc -O2 -I$(AVR_ROOT)/include/simavr -I$(AVR_ROOT)/include/simavr/avr \
-	    -o $@ $< $(AVR_ROOT)/lib/x86_64-linux-gnu/libsimavr.a -l:libelf.so.1 -lpthread
+	gcc -O2 -I$(SIMAVR_INC) -I$(SIMAVR_INC)/avr \
+	    -o $@ $< $(SIMAVR_LIB)/libsimavr.a $(LIBELF) -lpthread
 
 sim: $(BUILD)/tts.elf $(BUILD)/sim_harness
 	$(BUILD)/sim_harness $(BUILD)/tts.elf $(SIMTIME)

@@ -75,7 +75,15 @@ def check(name, times, period, tol, skip=0):
           f"min {lo:9.4f}  max {hi:9.4f}  bad {len(bad)}")
     return len(bad) == 0 and len(iv) > 0
 
+if len(sys.argv) < 2:
+    sys.exit(f"usage: {sys.argv[0]} file.vcd")
 e = read_vcd(sys.argv[1])
+missing = [ch for ch in ('D0', 'D1', 'D2', 'D3', 'D4', 'D5') if not e.get(ch)]
+if missing:
+    print(f"VCD {sys.argv[1]}: channel(s) {', '.join(missing)} missing or empty "
+          "(check logic analyzer in test/diagram_test.json)")
+    print("FAIL")
+    sys.exit(1)
 led1 = [t for t, v in changes(e['D0'])]
 led2 = [t for t, v in changes(e['D1'])]
 disp = groups([t for ch in ('D2', 'D3', 'D4') for t, v in changes(e[ch])], 1.0)
