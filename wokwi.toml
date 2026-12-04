@@ -1,0 +1,6 @@
+# Wokwi CLI / VS Code configuration (not used by wokwi.com web editor)
+# Firmware built locally with avr-gcc (make)
+[wokwi]
+version = 1
+firmware = 'build/tts.hex'
+elf = 'build/tts.elf'

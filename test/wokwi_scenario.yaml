@@ -1,0 +1,20 @@
+# Wokwi CLI scenario for TTS V2 (used with test/diagram_test.json)
+# Potentiometer: 0 -> 1 -> 0.5, checking ADC values sent by serial
+name: 'TTS V2 - ADC and serial'
+version: 1
+author: 'Leonardo Rezende (2024102899) e Leonardo Roxo (2024101213)'
+
+steps:
+  - wait-serial: 'TTS V2 started'
+  - wait-serial: 'ADC = 0'
+  - set-control:
+      part-id: pot1
+      control: position
+      value: 1
+  - wait-serial: 'ADC = 1023'
+  - set-control:
+      part-id: pot1
+      control: position
+      value: 0.5
+  - wait-serial: 'ADC = 51'
+  - delay: 9000ms
