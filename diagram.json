@@ -1,0 +1,292 @@
+{
+  "version": 1,
+  "author": "Leonardo Rezende (2024102899) e Leonardo Roxo (2024101213)",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-arduino-uno",
+      "id": "uno",
+      "top": 200,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-7segment",
+      "id": "sevseg1",
+      "top": -10,
+      "left": 120,
+      "attrs": {
+        "common": "cathode",
+        "digits": "1"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led1",
+      "top": 20,
+      "left": 300,
+      "attrs": {
+        "color": "red",
+        "label": "LED1 D12"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led2",
+      "top": 20,
+      "left": 370,
+      "attrs": {
+        "color": "green",
+        "label": "LED2 D13"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": 110,
+      "left": 290,
+      "rotate": 90,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r2",
+      "top": 110,
+      "left": 360,
+      "rotate": 90,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "pot1",
+      "top": 470,
+      "left": 120,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "rsa",
+      "top": 100,
+      "left": 60,
+      "rotate": 90,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "rsb",
+      "top": 100,
+      "left": 86,
+      "rotate": 90,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "rsc",
+      "top": 100,
+      "left": 112,
+      "rotate": 90,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "rsd",
+      "top": 100,
+      "left": 138,
+      "rotate": 90,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "rse",
+      "top": 100,
+      "left": 164,
+      "rotate": 90,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "rsf",
+      "top": 100,
+      "left": 190,
+      "rotate": 90,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "rsg",
+      "top": 100,
+      "left": 216,
+      "rotate": 90,
+      "attrs": {
+        "value": "220"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "sevseg1:COM.1",
+      "uno:GND.1",
+      "black",
+      []
+    ],
+    [
+      "led1:A",
+      "r1:1",
+      "red",
+      []
+    ],
+    [
+      "r1:2",
+      "uno:12",
+      "red",
+      []
+    ],
+    [
+      "led1:C",
+      "uno:GND.1",
+      "black",
+      []
+    ],
+    [
+      "led2:A",
+      "r2:1",
+      "green",
+      []
+    ],
+    [
+      "r2:2",
+      "uno:13",
+      "green",
+      []
+    ],
+    [
+      "led2:C",
+      "uno:GND.1",
+      "black",
+      []
+    ],
+    [
+      "pot1:GND",
+      "uno:GND.2",
+      "black",
+      []
+    ],
+    [
+      "pot1:VCC",
+      "uno:5V",
+      "red",
+      []
+    ],
+    [
+      "pot1:SIG",
+      "uno:A0",
+      "blue",
+      []
+    ],
+    [
+      "sevseg1:A",
+      "rsa:1",
+      "orange",
+      []
+    ],
+    [
+      "rsa:2",
+      "uno:2",
+      "orange",
+      []
+    ],
+    [
+      "sevseg1:B",
+      "rsb:1",
+      "orange",
+      []
+    ],
+    [
+      "rsb:2",
+      "uno:3",
+      "orange",
+      []
+    ],
+    [
+      "sevseg1:C",
+      "rsc:1",
+      "orange",
+      []
+    ],
+    [
+      "rsc:2",
+      "uno:4",
+      "orange",
+      []
+    ],
+    [
+      "sevseg1:D",
+      "rsd:1",
+      "orange",
+      []
+    ],
+    [
+      "rsd:2",
+      "uno:5",
+      "orange",
+      []
+    ],
+    [
+      "sevseg1:E",
+      "rse:1",
+      "orange",
+      []
+    ],
+    [
+      "rse:2",
+      "uno:6",
+      "orange",
+      []
+    ],
+    [
+      "sevseg1:F",
+      "rsf:1",
+      "orange",
+      []
+    ],
+    [
+      "rsf:2",
+      "uno:7",
+      "orange",
+      []
+    ],
+    [
+      "sevseg1:G",
+      "rsg:1",
+      "orange",
+      []
+    ],
+    [
+      "rsg:2",
+      "uno:8",
+      "orange",
+      []
+    ]
+  ],
+  "serialMonitor": {
+    "display": "always",
+    "newline": "lf"
+  },
+  "dependencies": {}
+}
