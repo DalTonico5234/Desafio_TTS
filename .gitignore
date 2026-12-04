@@ -1,0 +1,28 @@
+# Build outputs (make, arduino-cli, simavr and Wokwi CLI tests)
+build/
+
+# Compiled objects and firmware generated outside build/
+*.o
+*.elf
+*.hex
+*.map
+*.lst
+
+# Test outputs
+*.vcd
+*.log
+
+# Python
+__pycache__/
+*.pyc
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+
+# Secrets (WOKWI_CLI_TOKEN must never be committed)
+.env
+*.token
